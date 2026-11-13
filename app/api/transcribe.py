@@ -53,8 +53,16 @@ async def transcribe_file(
     if not engine.is_loaded:
         raise HTTPException(status_code=503, detail="模型尚未加载，请稍后重试或调用 /model/load")
 
+    if target_lang and not translator.enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="未配置百度翻译密钥（BAIDU_APP_ID / BAIDU_APP_KEY），无法输出 target_lang 译文；"
+                   "如需纯转写请去掉 target_lang 参数",
+        )
+
     try:
         temp_path = await persist_upload(file, settings.max_upload_mb * 1024 * 1024)
+
     except UnsupportedMediaError as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
     except FileTooLargeError as exc:
