@@ -124,16 +124,22 @@ def transcribe_batch(
                 log.append(f"  [warn] 暂只使用首个语言 {req.languages[0]}，其余语言已忽略")
 
             if req.gen_srt:
-                suffix = f"_{req.target_lang}.srt" if req.target_lang else ".srt"
+                rendered = render_outputs(
+                    segments, "srt", translator=translator,
+                    source_lang=req.languages[0], target_lang=req.target_lang,
+                )
+                translated = bool(rendered["translation_applied"])
+                suffix = f"_{req.target_lang}.srt" if (req.target_lang and translated) else ".srt"
+                if req.target_lang and not translated:
+                    log.append("  [warn] 翻译未生效，字幕按原文输出")
                 if _exists(req.directory, stem, suffix, req.overwrite):
                     log.append(f"  跳过（已存在）：{stem}{suffix}")
                 else:
-                    srt = render_outputs(
-                        segments, "srt", translator=translator,
-                        source_lang=req.languages[0], target_lang=req.target_lang,
-                    )["srt"]
-                    outputs.append(write_text_output(req.directory, stem, suffix, srt or ""))
+                    outputs.append(
+                        write_text_output(req.directory, stem, suffix, rendered["srt"] or "")
+                    )
                     log.append(f"  写入：{stem}{suffix}")
+
 
             if req.gen_txt:
                 suffix = f"_{req.languages[0]}.txt"
