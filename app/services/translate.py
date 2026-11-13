@@ -12,6 +12,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import random
+import threading
+import time
+from collections import OrderedDict
 
 import requests
 
@@ -21,20 +24,50 @@ logger = logging.getLogger(__name__)
 
 ENDPOINT = "https://fanyi-api.baidu.com/api/trans/vip/translate"
 MAX_LINES_PER_REQUEST = 20
+MAX_BYTES_PER_REQUEST = 1500      # 百度单次 q 上限 6000 字节，留出 URL 编码余量
+RETRY_CODES = {"54003", "52001"}  # 频率受限 / 请求超时，值得重试
+CACHE_MAX_ENTRIES = 5000
+
 
 
 class BaiduTranslator:
     """百度通用翻译 API 的轻量封装。"""
 
-    def __init__(self, app_id: str, app_key: str, timeout: float = 10.0) -> None:
+    def __init__(
+        self,
+        app_id: str,
+        app_key: str,
+        timeout: float = 10.0,
+        retries: int = 1,
+        cache_size: int = CACHE_MAX_ENTRIES,
+    ) -> None:
         self.app_id = app_id
         self.app_key = app_key
         self.timeout = timeout
-        self._cache: dict[tuple[str, str, str], str] = {}
+        self.retries = max(0, retries)
+        self.cache_size = cache_size
+        self.verified = False          # 是否成功跑通过一次真实翻译
+        self.last_error: str | None = None
+        self._cache: OrderedDict[tuple[str, str, str], str] = OrderedDict()
+        self._lock = threading.Lock()  # 同时保护 Session 与缓存
+        self._session = requests.Session()
 
     @property
     def enabled(self) -> bool:
         return bool(self.app_id and self.app_key)
+
+    def _cache_get(self, text: str, source_lang: str, target_lang: str) -> str | None:
+        with self._lock:
+            return self._cache.get((text, source_lang, target_lang))
+
+    def _cache_put(self, text: str, translated: str, source_lang: str, target_lang: str) -> None:
+        key = (text, source_lang, target_lang)
+        with self._lock:
+            self._cache[key] = translated
+            self._cache.move_to_end(key)
+            while len(self._cache) > self.cache_size:
+                self._cache.popitem(last=False)
+
 
     # ------------------------------------------------------------------ 内部
     def _sign(self, text: str, salt: int, target_lang: str) -> dict[str, str | int]:
@@ -53,34 +86,42 @@ class BaiduTranslator:
     def _request(self, text: str, source_lang: str, target_lang: str) -> list[str] | None:
         params = self._sign(text, random.randint(32768, 65536), LANG_MAP.get(target_lang, target_lang))
         params["from"] = LANG_MAP.get(source_lang, "auto")
-        try:
-            response = requests.get(ENDPOINT, params=params, timeout=self.timeout)
-            payload = response.json()
-        except (requests.RequestException, ValueError) as exc:  # 网络异常 / 非 JSON
-            logger.warning("百度翻译请求失败：%s", exc)
+
+        for attempt in range(self.retries + 1):
+            try:
+                with self._lock:                    # Session 非线程安全
+                    response = self._session.get(ENDPOINT, params=params, timeout=self.timeout)
+                payload = response.json()
+            except (requests.RequestException, ValueError) as exc:
+                message = f"{type(exc).__name__}: {exc}"
+                if attempt < self.retries:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                self._record_error(message)
+                return None
+
+            error_code = str(payload.get("error_code") or "")
+            if not error_code:                      # 成功
+                self.verified = True
+                self.last_error = None
+                results = payload.get("trans_result") or []
+                return [item.get("dst") or item.get("src", "") for item in results]
+
+            message = f"{error_code} {payload.get('error_msg', '')}".strip()
+            if error_code in RETRY_CODES and attempt < self.retries:
+                time.sleep(0.6 * (attempt + 1))
+                continue
+            self._record_error(message)
             return None
 
-        if payload.get("error_code"):
-            logger.warning("百度翻译返回错误：%s %s", payload.get("error_code"), payload.get("error_msg"))
-            return None
+        return None
 
-        results = payload.get("trans_result") or []
-        return [item.get("dst", "") for item in results]
+    def _record_error(self, message: str) -> None:
+        """同一错误只打一次日志，避免批量翻译时刷屏。"""
+        if message != self.last_error:
+            logger.warning("百度翻译失败：%s", message)
+        self.last_error = message
 
-    # ------------------------------------------------------------------ 对外
-    def translate(self, text: str, source_lang: str = "auto", target_lang: str = "zh") -> str:
-        """翻译单条文本；任何异常都回退为原文，保证转写主流程不中断。"""
-        if not self.enabled or not text.strip():
-            return text
-
-        key = (text, source_lang, target_lang)
-        if key in self._cache:
-            return self._cache[key]
-
-        lines = self._request(text, source_lang, target_lang)
-        result = lines[0] if lines else text
-        self._cache[key] = result
-        return result
 
     def translate_lines(
         self, texts: list[str], source_lang: str = "auto", target_lang: str = "zh"
