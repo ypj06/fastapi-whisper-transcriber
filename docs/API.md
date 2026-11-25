@@ -41,12 +41,22 @@
   "status": "ok",
   "model_loaded": true,
   "device": "cpu",
-  "translation_enabled": false,
+  "translation_enabled": true,
+  "translation_verified": true,
+  "translation_last_error": null,
   "presets": ["mobile", "desktop_high_quality", "noisy_environment", "meeting_room", "lightweight"]
 }
 ```
 
 `status` 为 `degraded` 表示进程起来了但模型没加载成功（例如首次下载中断），此时转写接口返回 503。
+
+翻译状态分两层，不要混用：
+
+| 字段 | 含义 |
+| --- | --- |
+| `translation_enabled` | 只表示 `.env` 里填了 APP ID 与密钥 |
+| `translation_verified` | 表示**真的调通**过一次翻译 |
+| `translation_last_error` | 最近一次失败原因，如 `54001 Invalid Sign`，可直接定位密钥或账号问题 |
 
 ---
 
@@ -84,11 +94,14 @@ curl -X POST http://127.0.0.1:8000/transcribe/file \
     {"start": 0.0, "end": 3.2, "text": "Welcome to this short demo."}
   ],
   "srt": "1\n00:00:00,000 --> 00:00:03,200\nWelcome to this short demo.\n",
-  "txt": "Welcome to this short demo."
+  "txt": "Welcome to this short demo.",
+  "translation_applied": true
 }
 ```
 
-> 未配置百度翻译密钥时，`target_lang` 不会报错，字幕保持原文。
+> 请求了 `target_lang` 但未配置密钥时返回 **400**，不会再静默输出原文。
+> 配置了密钥但翻译失败（如 `54001`）时仍返回 200，此时 `translation_applied` 为 `false`、
+> `srt` 为原文，可结合 `/health` 的 `translation_last_error` 排查。
 
 ### `POST /transcribe/batch`
 
@@ -104,8 +117,8 @@ curl -X POST http://127.0.0.1:8000/transcribe/batch \
 | --- | --- | --- | --- |
 | `directory` | string | 必填 | 服务端可见的目录路径 |
 | `languages` | string[] | `["en"]` | 识别语言；当前实现取第一个 |
-| `target_lang` | string? | `null` | 设置后输出 `{stem}_{target}.srt` |
-| `model_choice` | int | `4` | 模型编号 1~7 |
+| `target_lang` | string? | `null` | 设置后输出 `{stem}_{target}.srt`；若翻译未生效则退回 `{stem}.srt` 并在 `log` 中给出 warn |
+| `model_choice` | int | `4` | 模型编号 1~7；与当前已加载模型不同时会先切换 |
 | `gen_srt` / `gen_txt` | bool | `true` | 是否生成对应文件 |
 | `overwrite` | bool | `false` | 为 false 时跳过已存在的输出 |
 
@@ -257,3 +270,17 @@ curl -X POST "http://127.0.0.1:8000/model/load?model_choice=4"
   "model_dir": "D:/work/fastapi-whisper-transcriber/models"
 }
 ```
+
+---
+
+## 错误码约定
+
+| 状态码 | 场景 |
+| --- | --- |
+| 400 | 未配置翻译密钥却请求 `target_lang`；`directory` 存在但不是目录 |
+| 404 | 批量转写指定的目录不存在 |
+| 413 | 上传文件超过 `MAX_UPLOAD_MB` |
+| 415 | 扩展名不在支持的音视频列表内 |
+| 422 | 参数不合法（Pydantic 校验，例如 `output_format=docx`） |
+| 500 | 未预期的内部异常；响应体为 `{"detail": "异常类型: 信息"}`，完整堆栈只写日志 |
+| 503 | 模型尚未加载，或批量任务切换模型失败 |

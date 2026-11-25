@@ -9,6 +9,10 @@
 > 服务端使用 FastAPI，前端使用 Streamlit，模型推理使用 faster-whisper（CTranslate2 后端）。
 > AI 工具使用情况见 [AI_USAGE.md](AI_USAGE.md)。
 
+本项目演进自课程期间的原型仓库 `ypj06/whisper-fastapi`（含 2026-06 的第一版实现与独立的音频预处理模块）。
+2026-11-11 面向方向 2 做了一次**集中重构**：把 700 余行的单体后端拆成分层结构、修掉重复推理等问题；
+此后的排障与改进过程按天记录在 [DEVLOG.md](DEVLOG.md)。
+
 ---
 
 ## 功能
@@ -17,11 +21,11 @@
 | --- | --- | --- |
 | 单文件转写 | 上传音视频，输出 SRT / TXT / 分段，支持语言自动检测 | `POST /transcribe/file` |
 | 批量转写 | 扫描目录批量处理，单个文件失败不影响整批 | `POST /transcribe/batch` |
-| 字幕翻译 | 接入百度翻译，可输出纯译文或"原文+译文"双语字幕 | `target_lang` / `bilingual` |
+| 字幕翻译 | 接入百度翻译，可输出纯译文或"原文+译文"双语字幕；未配密钥时显式 400 | `target_lang` / `bilingual` |
 | 音频预处理 | 5 套场景预设：降噪 + VAD + DRC/EQ/AGC/去齿音/去混响 | `POST /preprocess/audio` |
 | 预处理对比 | 同一音频处理前后各转写一次，并排对比 | `POST /preprocess-and-transcribe` |
 | 模型管理 | 运行期切换 tiny ~ large-v3，自动选择 GPU/CPU | `POST /model/load` |
-| 健康检查 | 供前端与容器探活，模型未就绪时返回 `degraded` | `GET /health` |
+| 健康检查 | 供前端探活：模型未就绪返回 `degraded`，并暴露翻译是否真正连通 | `GET /health` |
 
 预处理预设：
 
@@ -125,7 +129,11 @@ python scripts/batch_transcribe.py --dir ./samples --lang en
 | `WHISPER_LOCAL_PATH` | 空 | 指定已有的本地模型目录，优先于在线下载 |
 | `WHISPER_DEVICE` | 自动 | `cuda` / `cpu`，留空则自动检测 |
 | `WHISPER_COMPUTE_TYPE` | 自动 | 有 GPU 用 `float16`，否则 `int8` |
-| `BAIDU_APP_ID` / `BAIDU_APP_KEY` | 空 | 百度翻译密钥；为空时翻译接口原样返回原文 |
+| `BAIDU_APP_ID` / `BAIDU_APP_KEY` | 空 | 百度翻译密钥；为空时请求 `target_lang` 返回 400 |
+| `TRANSLATE_TIMEOUT` | `10` | 单次翻译请求超时（秒） |
+| `TRANSLATE_RETRIES` | `1` | 失败重试次数，对 54003 与网络异常退避重试 |
+| `TRANSLATE_CACHE_SIZE` | `5000` | 译文缓存条数上限，`0` 表示不缓存 |
+| `WHISPER_PRELOAD` | `true` | 启动时是否预加载模型；设 `false` 可秒起，按需调 `/model/load` |
 | `MAX_UPLOAD_MB` | `500` | 单文件上传上限 |
 | `CORS_ORIGINS` | `*` | 允许的跨域来源，逗号分隔 |
 | `PORT` / `HOST` | `8000` / `127.0.0.1` | `python -m app.main` 时生效 |
@@ -175,8 +183,10 @@ pytest
 - `test_media.py`：目录扫描（大小写扩展名）、上传落盘、超限与非法类型、临时文件清理。
 - `test_preprocess.py`：预设装配、参数覆盖与裁剪、不污染全局预设、管道输出形状。
 - `test_api.py`：用 `FakeEngine` 替换推理后端，覆盖全部接口的正常与异常路径。
+- `test_translate.py`：翻译失败不写缓存、空片段不进请求、行数不符逐条回退、缓存命中与按字节切块。
 
-接口测试不需要下载模型，可直接在 CI 中运行。
+接口测试不需要下载模型：`tests/conftest.py` 默认设置 `WHISPER_PRELOAD=false` 跳过模型预加载，
+整套用例十几秒跑完；CI 中同样如此（见 `.github/workflows/ci.yml`）。
 
 ## 实现说明
 
@@ -192,7 +202,11 @@ pytest
    短时傅里叶变换用 `numpy` 实现（`app/preprocessing/stft.py`，周期 Hann 窗 + 重叠相加归一化），
    从而彻底去掉对 librosa 的硬依赖。
 5. **批量任务隔离**。单个文件抛异常只记录到该文件的 `results` 项，不影响同目录其它文件。
-6. **翻译批量提交**。百度接口支持多行文本，按 20 行一批提交并缓存结果；返回行数不匹配时自动退回逐条翻译。
+6. **翻译批量提交**。百度接口支持多行文本，按「最多 20 行且累计不超过 1500 字节」切块提交并缓存译文；
+   返回行数不匹配时自动退回逐条翻译，保证字幕不串行。只缓存成功译文——失败时返回原文但不写缓存，
+   修正密钥后无需重启即可生效。未配置密钥却请求 `target_lang` 时直接返回 400，不再静默输出原文。
+
+已知问题与后续计划见 [DEVLOG.md](DEVLOG.md)。
 
 
 ## License
