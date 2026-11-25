@@ -12,8 +12,9 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api import api_router
@@ -49,11 +50,14 @@ async def lifespan(app: FastAPI):
     方便在没有 GPU、没有网络的机器上先调通接口。
     """
     engine = get_engine()
-    try:
-        info = engine.load(settings.default_model_choice)
-        logger.info("模型就绪：%s（device=%s）", info["model_name"], info["device"])
-    except Exception as exc:  # noqa: BLE001 - 启动期兜底
-        logger.warning("模型预加载失败，服务将以降级模式启动：%s", exc)
+    if not settings.preload_model:
+        logger.info("WHISPER_PRELOAD=false，跳过模型预加载，可按需调用 /model/load")
+    else:
+        try:
+            info = engine.load(settings.default_model_choice)
+            logger.info("模型就绪：%s（device=%s）", info["model_name"], info["device"])
+        except Exception as exc:  # noqa: BLE001 - 启动期兜底
+            logger.warning("模型预加载失败，服务将以降级模式启动：%s", exc)
     yield
     logger.info("服务关闭")
 
@@ -77,6 +81,20 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        """兜底异常：返回可读 detail。
+
+        Starlette 默认把未捕获异常变成纯文本 ``Internal Server Error``，
+        前端拿不到任何线索；这里统一转成 JSON，并把异常类型与信息带回去
+        （堆栈只写日志，不回传给客户端）。
+        """
+        logger.exception("未处理异常：%s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": f"{type(exc).__name__}: {exc}"},
+        )
 
     application.include_router(api_router)
     return application
