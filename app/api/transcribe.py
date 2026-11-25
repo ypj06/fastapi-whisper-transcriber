@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
-from app.config import settings
+from app.config import model_name, settings
 from app.deps import get_engine, get_translator
 from app.schemas import (
     BatchFileResult,
@@ -113,6 +113,16 @@ def transcribe_batch(
 
     results: list[BatchFileResult] = []
     log: list[str] = []
+
+    # 原实现只声明了 model_choice 却从未使用，前端选了模型也不生效
+    if req.model_choice and req.model_choice != engine.choice:
+        try:
+            engine.load(req.model_choice)
+        except Exception as exc:  # noqa: BLE001 - 切换失败按依赖不可用处理
+            raise HTTPException(
+                status_code=503, detail=f"切换模型失败：{exc}"
+            ) from exc
+        log.append(f"已切换模型：{model_name(req.model_choice)}")
 
     for path in media_files:
         stem = Path(path).stem
