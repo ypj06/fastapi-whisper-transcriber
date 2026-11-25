@@ -41,6 +41,16 @@ def fmt_preset(name: str) -> str:
     return PRESET_LABELS.get(name, name)
 
 
+def err_text(resp: requests.Response) -> str:
+    """优先展示后端返回的 detail，其次才是原始响应体。"""
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = None
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    return f"{resp.status_code} · {detail or resp.text}"
+
+
 # --------------------------------------------------------------------- 侧边栏
 with st.sidebar:
     st.header("⚙️ 设置")
@@ -54,7 +64,11 @@ with st.sidebar:
         if not health["model_loaded"]:
             st.warning("模型尚未加载")
         if not health["translation_enabled"]:
-            st.info("未配置百度翻译密钥，翻译将返回原文")
+            st.info("未配置百度翻译密钥，请求翻译会被拒绝（400）")
+        elif health.get("translation_last_error"):
+            st.warning(f"翻译最近失败：{health['translation_last_error']}")
+        elif health.get("translation_verified"):
+            st.caption("翻译已连通")
 
     model_opt = st.selectbox(
         "选择模型",
@@ -81,7 +95,7 @@ with st.sidebar:
                 if resp.ok:
                     st.success(resp.json()["message"])
                 else:
-                    st.error(f"模型加载失败：{resp.text}")
+                    st.error(f"模型加载失败：{err_text(resp)}")
 
 # --------------------------------------------------------------------- 主体
 st.title("🎙️ Whisper 音视频转写 & 音频预处理")
@@ -119,7 +133,7 @@ with tab_batch:
                         f"完成：成功 {data['succeeded']} / 跳过 {data['skipped']} / 失败 {data['failed']}"
                     )
                 else:
-                    st.error(f"错误：{resp.text}")
+                    st.error(f"错误：{err_text(resp)}")
 
 # ---- Tab 2 单文件 -----------------------------------------------------------
 with tab_single:
@@ -155,6 +169,8 @@ with tab_single:
             else:
                 if resp.ok:
                     data = resp.json()
+                    if target_lang_single and not data.get("translation_applied", False):
+                        st.warning("翻译未生效，字幕按原文输出（检查密钥配置，或看 /health 的 translation_last_error）")
                     cols = st.columns(2)
                     with cols[0]:
                         if data.get("srt"):
@@ -171,7 +187,7 @@ with tab_single:
                         for seg in data.get("segments", []):
                             st.markdown(f"`{seg['start']:.1f}s – {seg['end']:.1f}s` {seg['text']}")
                 else:
-                    st.error(f"错误：{resp.text}")
+                    st.error(f"错误：{err_text(resp)}")
 
 # ---- Tab 3 预处理 -----------------------------------------------------------
 with tab_preprocess:
@@ -230,7 +246,7 @@ with tab_preprocess:
                 st.error(f"请求失败：{exc}")
             else:
                 if not resp.ok:
-                    st.error(f"预处理失败：{resp.text}")
+                    st.error(f"预处理失败：{err_text(resp)}")
                 else:
                     data = resp.json()
                     clean_audio = base64.b64decode(data["processed_audio_base64"])
@@ -308,7 +324,7 @@ with tab_compare:
                 if resp.ok:
                     st.session_state["compare_data"] = resp.json()
                 else:
-                    st.error(f"请求失败：{resp.text}")
+                    st.error(f"请求失败：{err_text(resp)}")
 
     data = st.session_state.get("compare_data")
     if data:
