@@ -27,6 +27,10 @@ class TranscribeFileResponse(BaseModel):
     segments: list[Segment] = Field(description="带时间戳的分段结果")
     srt: str | None = Field(default=None, description="SRT 字幕内容")
     txt: str | None = Field(default=None, description="纯文本内容")
+    translation_applied: bool = Field(
+        default=False,
+        description="是否真的产出了译文；false 表示未请求翻译、未配置密钥或翻译失败",
+    )
 
 
 class BatchRequest(BaseModel):
@@ -110,7 +114,11 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     model_loaded: bool
     device: str
-    translation_enabled: bool
+    translation_enabled: bool = Field(description="是否配置了翻译密钥（不代表密钥有效）")
+    translation_verified: bool = Field(default=False, description="是否成功跑通过一次真实翻译")
+    translation_last_error: str | None = Field(
+        default=None, description="最近一次翻译失败的原因，例如 54001 Invalid Sign"
+    )
     presets: list[str]
 
 

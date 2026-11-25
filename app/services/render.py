@@ -14,12 +14,6 @@ from app.services.translate import BaiduTranslator
 OutputFormat = Literal["srt", "txt", "both"]
 
 
-def _translate_fn(translator: BaiduTranslator, texts: list[str], source: str, target: str):
-    """把批量翻译结果包装成"单条文本 → 译文"的回调，供字幕生成器使用。"""
-    mapping = dict(zip(texts, translator.translate_lines(texts, source, target)))
-    return lambda text: mapping.get(text, text)
-
-
 def render_outputs(
     segments: list[dict],
     output_format: OutputFormat,
@@ -28,8 +22,8 @@ def render_outputs(
     source_lang: str,
     target_lang: str | None = None,
     bilingual: bool = False,
-) -> dict[str, str | None]:
-    """生成 ``{"srt": ..., "txt": ...}``。
+) -> dict[str, str | None | bool]:
+    """生成 ``{"srt": ..., "txt": ..., "translation_applied": ...}``。
 
     Args:
         segments: 转写分段。
@@ -38,15 +32,28 @@ def render_outputs(
         source_lang: 源语言。
         target_lang: 目标语言；为 ``None`` 时输出原文字幕。
         bilingual: 是否输出"原文 + 译文"两行字幕。
+
+    Returns:
+        除 SRT / TXT 外，``translation_applied`` 表示**是否真的产出了译文**：
+        未配置密钥、全部翻译失败、或译文与原文完全一致时为 ``False``，
+        调用方据此提示用户，避免出现"文件名带 _zh 而内容是英文"的误导。
     """
     srt: str | None = None
     txt: str | None = None
+    translation_applied = False
 
     if output_format in ("srt", "both"):
         if target_lang:
-            translate = _translate_fn(
-                translator, [seg["text"] for seg in segments], source_lang, target_lang
+            texts = [str(seg["text"]).strip() for seg in segments]
+            translated = translator.translate_lines(texts, source_lang, target_lang)
+            mapping = dict(zip(texts, translated))
+            translation_applied = any(
+                origin != result for origin, result in zip(texts, translated)
             )
+
+            def translate(text: str) -> str:
+                return mapping.get(text, text)
+
             srt = (
                 build_bilingual_srt(segments, translate)
                 if bilingual
@@ -58,4 +65,4 @@ def render_outputs(
     if output_format in ("txt", "both"):
         txt = build_txt(segments)
 
-    return {"srt": srt, "txt": txt}
+    return {"srt": srt, "txt": txt, "translation_applied": translation_applied}
