@@ -75,7 +75,11 @@ class Settings:
 
     baidu_app_id: str = os.getenv("BAIDU_APP_ID", "")
     baidu_app_key: str = os.getenv("BAIDU_APP_KEY", "")
+    translate_timeout: float = float(os.getenv("TRANSLATE_TIMEOUT", "10"))
+    translate_retries: int = int(os.getenv("TRANSLATE_RETRIES", "1"))
+    translate_cache_size: int = int(os.getenv("TRANSLATE_CACHE_SIZE", "5000"))
 
+    preload_model: bool = os.getenv("WHISPER_PRELOAD", "true").lower() in {"1", "true", "yes"}
     batch_overwrite: bool = os.getenv("BATCH_OVERWRITE", "false").lower() in {"1", "true", "yes"}
     max_upload_mb: int = MAX_UPLOAD_MB
 

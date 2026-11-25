@@ -11,7 +11,13 @@ from app.services.asr import WhisperEngine
 from app.services.translate import BaiduTranslator
 
 _engine = WhisperEngine()
-_translator = BaiduTranslator(settings.baidu_app_id, settings.baidu_app_key)
+_translator = BaiduTranslator(
+    settings.baidu_app_id,
+    settings.baidu_app_key,
+    timeout=settings.translate_timeout,
+    retries=settings.translate_retries,
+    cache_size=settings.translate_cache_size,
+)
 
 
 def get_engine() -> WhisperEngine:
