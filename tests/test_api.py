@@ -18,6 +18,9 @@ def test_root_and_health(client):
     assert payload["status"] == "ok"
     assert payload["model_loaded"] is True
     assert len(payload["presets"]) == 5
+    # 翻译状态分层暴露：填了密钥 != 调通了
+    assert "translation_verified" in payload
+    assert "translation_last_error" in payload
 
 
 def test_model_info(client):
@@ -59,14 +62,27 @@ def test_transcribe_file_only_txt(client, wav_upload):
     assert data["txt"]
 
 
-def test_transcribe_file_without_translation_keeps_original(client, wav_upload):
-    """未配置百度密钥时，target_lang 不应破坏原文输出。"""
+def test_transcribe_file_rejects_translation_without_key(client, wav_upload):
+    """未配置百度密钥时请求翻译应显式报错，而不是悄悄输出原文。"""
+    name, content, mime = wav_upload
+    resp = client.post(
+        "/transcribe/file",
+        files={"file": (name, content, mime)},
+        params={"output_format": "srt", "target_lang": "zh"},
+    )
+    assert resp.status_code == 400
+    assert "百度翻译" in resp.json()["detail"]
+
+
+def test_transcribe_file_reports_translation_not_applied(client, wav_upload):
+    """不请求翻译时，translation_applied 必须为 False。"""
     name, content, mime = wav_upload
     data = client.post(
         "/transcribe/file",
         files={"file": (name, content, mime)},
-        params={"output_format": "srt", "target_lang": "zh"},
+        params={"output_format": "srt"},
     ).json()
+    assert data["translation_applied"] is False
     assert "hello world" in data["srt"]
 
 

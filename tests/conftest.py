@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+
+# 测试统一用 FakeEngine 替换推理，跳过真实模型预加载：
+# 否则每次构造 TestClient 都会在 lifespan 里加载一遍模型，整套用例会慢到不可用
+os.environ.setdefault("WHISPER_PRELOAD", "false")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
