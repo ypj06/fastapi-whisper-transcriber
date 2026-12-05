@@ -9,9 +9,7 @@
 > 服务端使用 FastAPI，前端使用 Streamlit，模型推理使用 faster-whisper（CTranslate2 后端）。
 > AI 工具使用情况见 [AI_USAGE.md](AI_USAGE.md)。
 
-本项目演进自课程期间的原型仓库 `ypj06/whisper-fastapi`（含 2026-06 的第一版实现与独立的音频预处理模块）。
-2026-11-11 面向方向 2 做了一次**集中重构**：把 700 余行的单体后端拆成分层结构、修掉重复推理等问题；
-此后的排障与改进过程按天记录在 [DEVLOG.md](DEVLOG.md)。
+开发推进、遇到的问题与设计取舍按天记录在 [DEVLOG.md](DEVLOG.md)。
 
 ---
 

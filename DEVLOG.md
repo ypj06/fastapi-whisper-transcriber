@@ -2,16 +2,16 @@
 
 记录本项目的推进过程、遇到的问题与取舍，便于回溯。AI 工具使用情况见 [AI_USAGE.md](AI_USAGE.md)。
 
-## 2026-06 课程期间：原型
+## 2026-06 课程期间：初版
 
-- 在 `ypj06/whisper-fastapi` 中完成第一版：FastAPI 后端 + Streamlit 前端，推理用 faster-whisper。
-- 同期单独写了 `local-audio-preprocessing-asr`：降噪、VAD、语音增强三组算法与评测脚本。
+- 完成第一版：FastAPI 后端 + Streamlit 前端，推理用 faster-whisper。
+- 同期完成降噪、VAD、语音增强三组算法与评测脚本。
 
 ## 2026-11-11 重构（对齐作业方向 2）
 
-把两个原型合成一个结构清晰、可交付的 FastAPI 服务，代码主要改动集中在一天内完成。
+把后端与音频预处理两部分合并为一个结构清晰、可交付的 FastAPI 服务，代码主要改动集中在一天内完成。
 
-- 拆分：`backend_whisper.py`（700 余行单体）→ `app/api` + `app/services` + `app/preprocessing`。
+- 拆分：单体后端模块（700 余行）→ `app/api` + `app/services` + `app/preprocessing`。
 - 修复原实现的四个实际问题：
   1. 生成 SRT、TXT、分段各调一次 `transcribe`，同一段音频推理 **3 遍** → 一次推理、由 segments 派生；
   2. `temp_{filename}` 作为临时路径，存在**路径穿越**风险 → 改用 `tempfile`；

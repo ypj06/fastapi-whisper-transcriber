@@ -31,14 +31,14 @@
 
 | 对应模块/文件 | 用途（解决了什么问题） | 提示词或交互要点 | 采用程度 |
 | --- | --- | --- | --- |
-| `app/main.py`、`app/api/*.py` | 把原 `backend_whisper.py`（单体 700 余行）拆成应用工厂 + 四个路由模块，接口路径保持不变 | 提供原文件全文与目标目录结构，要求"路由层不放业务逻辑、路径与前端契约不变" | 修改后采用 |
+| `app/main.py`、`app/api/*.py` | 把原单体后端模块（700 余行）拆成应用工厂 + 四个路由模块，接口路径保持不变 | 提供原文件全文与目标目录结构，要求"路由层不放业务逻辑、路径与前端契约不变" | 修改后采用 |
 | `app/services/subtitle.py`、`app/services/render.py` | 消除同一次请求转写三次的浪费：一次转写产出 segments，SRT/TXT 由 segments 派生 | 指出 `generate_srt`/`generate_plain_text`/segments 各调用一次 `transcribe` 的问题，要求改为纯函数渲染 | 修改后采用 |
 | `app/services/media.py` | 上传文件分块落盘 + 大小限制；用 `tempfile` 替换 `temp_{filename}`，消除路径穿越风险 | 要求"边写边校验大小，超限立刻中止"，并保留 Windows 下删除临时文件的重试逻辑 | 修改后采用 |
 | `app/services/translate.py` | 百度翻译由"一条一请求"改为 20 行一批 + 本地缓存，返回行数不匹配时回退逐条 | 说明百度接口支持多行 `q`、返回 `trans_result` 列表，要求失败不中断主流程 | 修改后采用 |
 | `app/services/asr.py`、`app/config.py` | 模型加载与设备检测；删除原代码中写死的作者本机路径 `D:\OneDrive\...`，改为环境变量 | 要求"torch/faster-whisper 延迟导入，没有 GPU 也能启动" | 修改后采用 |
 | `app/preprocessing/*` | 沿用课程已有的降噪/VAD/增强算法，修复 `preprocess_for_asr` 就地修改全局 `PRESETS` 的缺陷；音频读取改为 soundfile 优先、scipy 重采样 | 提供原 `pipeline.py` 与 `audio_utils.py`，要求"不改变算法本身，只修 bug 与依赖" | 修改后采用 |
 | `tests/*.py` | 生成 pytest 用例骨架：字幕格式化、目录扫描、上传校验、预设装配、接口冒烟测试 | 要求用 `FakeEngine` 替换真实推理，使测试不需要下载模型；断言由本人核对与补全 | 修改后采用 |
-| `frontend/app.py` | Streamlit 界面重构：新增后端探活、双语字幕开关、分段展示 | 提供原 `frontend_whisper.py`，要求保留四个标签页的功能分组 | 修改后采用 |
+| `frontend/app.py` | Streamlit 界面重构：新增后端探活、双语字幕开关、分段展示 | 提供原 Streamlit 前端脚本，要求保留四个标签页的功能分组 | 修改后采用 |
 | `README.md`、`docs/API.md`、`docs/ARCHITECTURE.md` | 文档初稿：功能表、架构图、接口示例、设计取舍 | 要求"只写代码里真实存在的功能"，不得出现未实现特性 | 修改后采用 |
 | `AI_USAGE.md` | 按课程模板生成声明表格 | 提供模板文件与本仓库改动清单 | 直接采用 |
 
